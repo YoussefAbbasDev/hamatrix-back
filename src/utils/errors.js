@@ -21,6 +21,14 @@ export const errors = {
   tokenExpired: () =>
     new AppError(ERROR_CODES.TOKEN_EXPIRED, 401, 'انتهت صلاحية الجلسة'),
 
+  /**
+   * Two requests rotated the same refresh token at the same time and the winner
+   * has not stored its successor yet. The client should retry once; this is a
+   * race, not a failed login.
+   */
+  sessionRace: () =>
+    new AppError(ERROR_CODES.SESSION_RACE, 401, 'جارٍ تحديث الجلسة، أعد المحاولة'),
+
   invalidCredentials: () =>
     new AppError(ERROR_CODES.INVALID_CREDENTIALS, 401, 'اسم المستخدم أو كلمة المرور غير صحيحة'),
 

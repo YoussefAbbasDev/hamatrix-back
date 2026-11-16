@@ -31,6 +31,8 @@ const productSchema = new mongoose.Schema(
       validate: { validator: Number.isSafeInteger, message: 'حد التنبيه يجب أن يكون عددًا صحيحًا' },
     },
     description: { type: String, default: '', maxlength: 300 },
+    // Set when the "stock is low" push is sent; cleared once stock recovers.
+    lowStockNotifiedAt: { type: Date, default: null },
     isActive: { type: Boolean, default: true },
     isDeleted: { type: Boolean, default: false, index: true },
     deletedAt: { type: Date, default: null },

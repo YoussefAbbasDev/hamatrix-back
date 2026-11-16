@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createApp } from './app.js';
+import { createApp } from './createApp.js';
 import { env } from './config/env.js';
 import { logger } from './utils/logger.js';
 import { connectDb, disconnectDb } from './db/connect.js';

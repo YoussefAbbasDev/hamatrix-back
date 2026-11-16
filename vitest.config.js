@@ -18,6 +18,7 @@ export default defineConfig({
       JWT_ACCESS_SECRET: 'test-secret-0123456789abcdef0123456789abcdef',
       ADMIN_USERNAME: 'admin',
       ADMIN_PASSWORD: '123456',
+      NOTIFY_SECRET: 'test-notify-secret',
       MONGOMS_DOWNLOAD_DIR: path.join(
         repoRoot,
         'node_modules',

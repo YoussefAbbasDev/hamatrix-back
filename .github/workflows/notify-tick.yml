@@ -1,0 +1,34 @@
+name: notify-tick
+
+# Vercel Hobby only runs crons once a day, so GitHub Actions nudges the API
+# every 5 minutes. The endpoint is idempotent: the dashboard's own 60-second
+# tick and this workflow can overlap without sending duplicates.
+#
+# Setup: repository → Settings → Secrets and variables → Actions → New secret
+#   NOTIFY_SECRET = <same value as the API environment variable>
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: notify-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ask the API to send due notifications
+        env:
+          NOTIFY_SECRET: ${{ secrets.NOTIFY_SECRET }}
+        run: |
+          if [ -z "$NOTIFY_SECRET" ]; then
+            echo "NOTIFY_SECRET repository secret is missing" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            -X POST "https://hamatrix-back.vercel.app/api/v1/notifications/cron" \
+            -H "x-notify-secret: $NOTIFY_SECRET"

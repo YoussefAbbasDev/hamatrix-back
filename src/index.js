@@ -11,7 +11,7 @@
  * Atlas connection limit.
  */
 import express from 'express';
-import { createApp } from './app.js';
+import { createApp } from './createApp.js';
 import { connectDb } from './db/connect.js';
 import { ensureBootstrap } from './db/seed.js';
 import { errorHandler } from './middleware/errorHandler.js';

@@ -49,6 +49,14 @@ const schema = z.object({
     .default('info'),
   UPLOAD_DIR: z.string().default('uploads'),
   SEED_DEMO: boolFromEnv(false),
+
+  // Web Push is optional: without a key pair the feature reports itself as
+  // disabled instead of blocking the API from starting.
+  VAPID_PUBLIC_KEY: z.string().default(''),
+  VAPID_PRIVATE_KEY: z.string().default(''),
+  VAPID_SUBJECT: z.string().default('mailto:admin@hamatrix.local'),
+  // Shared secret for the external 5-minute scheduler (cron endpoint).
+  NOTIFY_SECRET: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);

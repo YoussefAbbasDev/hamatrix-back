@@ -69,6 +69,9 @@ const sessionSchema = new mongoose.Schema(
     overtimeSeconds: { type: Number, default: 0, min: 0 },
     endReason: { type: String, default: '', maxlength: 200 },
     notes: { type: String, default: '', maxlength: 300 },
+    // One-shot push markers; cleared when the session is extended.
+    notifiedEndingAt: { type: Date, default: null },
+    notifiedEndedAt: { type: Date, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true, versionKey: false },

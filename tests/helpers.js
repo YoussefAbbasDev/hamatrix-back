@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/createApp.js';
 import { User } from '../src/modules/users/model.js';
 import { Session } from '../src/modules/sessions/model.js';
 

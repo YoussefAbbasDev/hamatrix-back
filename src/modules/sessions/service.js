@@ -238,6 +238,10 @@ export async function extendSession(sessionId, { minutes }) {
     doc.targetActiveMinutes = (doc.targetActiveMinutes ?? 0) + minutes;
     const base = doc.expectedEndAt ? new Date(doc.expectedEndAt) : new Date(doc.startedAt);
     doc.expectedEndAt = new Date(base.getTime() + minutes * 60 * 1000);
+    // Extra time means the player gets a fresh 10-minute warning (and an end
+    // warning if the session was already overdue).
+    doc.notifiedEndingAt = null;
+    doc.notifiedEndedAt = null;
     await doc.save({ session: dbSession });
     return doc.toObject();
   });

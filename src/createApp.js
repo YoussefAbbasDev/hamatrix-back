@@ -6,7 +6,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import mongoSanitize from 'express-mongo-sanitize';
 import pinoHttpModule from 'pino-http';
-import { env } from './config/env.js';
+import { env, isProd } from './config/env.js';
 import { logger } from './utils/logger.js';
 import { requestId } from './middleware/requestId.js';
 import { globalLimiter } from './middleware/rateLimits.js';
@@ -22,6 +22,7 @@ import { sessionsRouter } from './modules/sessions/routes.js';
 import { invoicesRouter } from './modules/invoices/routes.js';
 import { expensesRouter, expenseCategoriesRouter } from './modules/expenses/routes.js';
 import { dashboardRouter, reportsRouter } from './modules/reports/routes.js';
+import { notificationsRouter } from './modules/notifications/routes.js';
 
 const pinoHttp = pinoHttpModule.pinoHttp ?? pinoHttpModule;
 
@@ -59,6 +60,11 @@ export function createApp() {
       origin(origin, callback) {
         if (!origin) return callback(null, true);
         if (env.corsOrigins.includes(origin)) return callback(null, true);
+        // Vite moves to the next free port (5173 → 5174 …) when one is taken, so
+        // a fixed list would keep breaking local development.
+        if (!isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+          return callback(null, true);
+        }
         return callback(null, false);
       },
       credentials: true,
@@ -113,6 +119,7 @@ export function createApp() {
   app.use('/api/v1/expense-categories', expenseCategoriesRouter);
   app.use('/api/v1/dashboard', dashboardRouter);
   app.use('/api/v1/reports', reportsRouter);
+  app.use('/api/v1/notifications', notificationsRouter);
 
   app.get('/api/v1', (req, res) => {
     res.json({

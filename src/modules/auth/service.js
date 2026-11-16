@@ -114,26 +114,95 @@ export async function login({ username, password }, { ip, userAgent, req } = {})
   return tokenResponse(user, refresh);
 }
 
+/**
+ * A page reload, a second tab, or a service-worker update can send the same
+ * refresh token twice: the first request rotates it and the second arrives with
+ * a token that is a few hundred milliseconds old. Treating that as theft would
+ * log the operator out for no reason, so a token rotated within this window is
+ * accepted and the rotation continues from the session that replaced it.
+ */
+const REFRESH_REUSE_GRACE_MS = 15_000;
+
+/** How many times a concurrent rotation may steal our candidate before we give up. */
+const CLAIM_ATTEMPTS = 3;
+
+/** Time to let a concurrent rotation store its successor before retrying. */
+const CLAIM_RETRY_DELAY_MS = 75;
+
+async function revokeFamily(session, req) {
+  await AuthSession.updateMany(
+    { familyId: session.familyId, revokedAt: null },
+    { $set: { revokedAt: new Date() } },
+  );
+  await audit({
+    action: 'AUTH_REFRESH_REUSE',
+    entityType: 'AuthSession',
+    entityId: session._id,
+    actorId: session.user,
+    req,
+  });
+}
+
+/**
+ * Picks the session that this refresh is allowed to rotate.
+ *
+ * The presented token normally belongs to the live session. When it was already
+ * rotated (a reload, a second tab, or a retried request), the session that
+ * replaced it is used instead, so a benign double refresh never logs the
+ * operator out. Only a replay from a different client, long after the rotation,
+ * is treated as a stolen token and kills the family.
+ *
+ * Returns the claimed session, or throws: a replay from another client revokes
+ * the family, and a losing race asks the client to retry.
+ */
+async function claimRotatableSession(presented, { userAgent, req }) {
+  const revokedAgoMs = presented.revokedAt
+    ? Date.now() - presented.revokedAt.getTime()
+    : null;
+
+  const sameClient =
+    Boolean(presented.userAgent) && Boolean(userAgent) && presented.userAgent === userAgent;
+
+  if (revokedAgoMs !== null && revokedAgoMs > REFRESH_REUSE_GRACE_MS && !sameClient) {
+    await revokeFamily(presented, req);
+    throw errors.unauthenticated('تم إبطال الجلسة لأسباب أمنية');
+  }
+
+  // Start from the presented session when it is still live, otherwise from the
+  // newest live session of the same family.
+  let candidateId = presented.revokedAt ? null : presented._id;
+
+  for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
+    if (!candidateId) {
+      const active = await AuthSession.findOne({
+        familyId: presented.familyId,
+        revokedAt: null,
+      }).sort({ createdAt: -1 });
+      if (!active) throw errors.unauthenticated('جلسة غير صالحة');
+      candidateId = active._id;
+    }
+
+    const claimed = await AuthSession.findOneAndUpdate(
+      { _id: candidateId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+      { new: false },
+    );
+    if (claimed) return claimed;
+
+    // Another request rotated that session first: wait for it to store the
+    // successor, then continue from the live session.
+    candidateId = null;
+    await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_DELAY_MS));
+  }
+
+  throw errors.sessionRace();
+}
+
 export async function refresh(rawToken, { ip, userAgent, req } = {}) {
   if (!rawToken) throw errors.unauthenticated('جلسة غير صالحة');
 
   const existing = await AuthSession.findOne({ tokenHash: sha256(rawToken) });
   if (!existing) throw errors.unauthenticated('جلسة غير صالحة');
-
-  if (existing.revokedAt) {
-    await AuthSession.updateMany(
-      { familyId: existing.familyId, revokedAt: null },
-      { $set: { revokedAt: new Date() } },
-    );
-    await audit({
-      action: 'AUTH_REFRESH_REUSE',
-      entityType: 'AuthSession',
-      entityId: existing._id,
-      actorId: existing.user,
-      req,
-    });
-    throw errors.unauthenticated('تم إبطال الجلسة لأسباب أمنية');
-  }
 
   if (existing.expiresAt.getTime() <= Date.now()) {
     throw errors.unauthenticated('انتهت صلاحية الجلسة');
@@ -142,26 +211,15 @@ export async function refresh(rawToken, { ip, userAgent, req } = {}) {
   const user = await User.findById(existing.user);
   if (!user || user.status !== 'active') throw errors.unauthenticated('الحساب غير متاح');
 
-  const claimed = await AuthSession.findOneAndUpdate(
-    { _id: existing._id, revokedAt: null },
-    { $set: { revokedAt: new Date() } },
-    { new: false },
-  );
-  if (!claimed) {
-    await AuthSession.updateMany(
-      { familyId: existing.familyId, revokedAt: null },
-      { $set: { revokedAt: new Date() } },
-    );
-    throw errors.unauthenticated('تم إبطال الجلسة لأسباب أمنية');
-  }
+  const claimed = await claimRotatableSession(existing, { userAgent, req });
 
   const next = await createRefreshSession(user, {
     ip,
     userAgent,
-    familyId: existing.familyId,
+    familyId: claimed.familyId,
   });
   await AuthSession.updateOne(
-    { _id: existing._id },
+    { _id: claimed._id },
     { $set: { replacedByJti: next.jti } },
   );
 

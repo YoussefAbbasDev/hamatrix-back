@@ -1,6 +1,6 @@
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/createApp.js';
 import { User } from '../src/modules/users/model.js';
 import { AuthSession } from '../src/modules/auth/session.model.js';
 
@@ -92,7 +92,13 @@ describe('auth: refresh rotation', () => {
     expect(refreshed.status).toBe(200);
     expect(refreshed.body.data.accessToken).toEqual(expect.any(String));
 
-    // Replay the previous token: the whole family must be revoked.
+    // Replay after the grace window: treated as a stolen token, the whole
+    // family must be revoked.
+    await AuthSession.updateMany(
+      { revokedAt: { $ne: null } },
+      { $set: { revokedAt: new Date(Date.now() - 60_000) } },
+    );
+
     const replay = await request(app)
       .post('/api/v1/auth/refresh')
       .set('Cookie', oldCookie)
@@ -102,6 +108,40 @@ describe('auth: refresh rotation', () => {
 
     const sessions = await AuthSession.find({ revokedAt: null });
     expect(sessions).toHaveLength(0);
+  });
+
+  it('accepts an immediate replay from a double page load', async () => {
+    await seedAdmin();
+    const agent = request.agent(app);
+    const first = await login(agent);
+
+    const oldCookie = first.headers['set-cookie']
+      .find((item) => item.startsWith('hmx_refresh='))
+      .split(';')[0];
+
+    const refreshed = await agent.post('/api/v1/auth/refresh').set('X-Requested-With', 'XMLHttpRequest');
+    expect(refreshed.status).toBe(200);
+
+    // Same token, milliseconds later: a second tab or a reload, not an attack.
+    const raced = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', oldCookie)
+      .set('X-Requested-With', 'XMLHttpRequest');
+
+    expect(raced.status).toBe(200);
+    expect(raced.body.data.accessToken).toEqual(expect.any(String));
+
+    // Exactly one live session remains, and the newest cookie works.
+    const live = await AuthSession.find({ revokedAt: null });
+    expect(live).toHaveLength(1);
+    const newestCookie = raced.headers['set-cookie']
+      .find((item) => item.startsWith('hmx_refresh='))
+      .split(';')[0];
+    const again = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', newestCookie)
+      .set('X-Requested-With', 'XMLHttpRequest');
+    expect(again.status).toBe(200);
   });
 
   it('requires the XHR header on refresh', async () => {
